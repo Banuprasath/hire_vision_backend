@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Interview Bot</title>
+</head>
+<body>
+    <h1>AI Interview Assistant</h1>
+    
+    <div id="chat-container">
+        <div id="messages"></div>
+    </div>
+
+    <div id="difficulty-selector" style="display: none;">
+        <h3>Select Difficulty Level:</h3>
+        <button onclick="selectDifficulty('easy')">Easy</button>
+        <button onclick="selectDifficulty('medium')">Medium</button>
+        <button onclick="selectDifficulty('hard')">Hard</button>
+    </div>
+
+    <div id="answer-input" style="display: none;">
+        <input type="text" id="userAnswer" placeholder="Type your answer here..." />
+        <button onclick="submitAnswer()">Submit Answer</button>
+    </div>
+
+    <div id="start-container">
+        <button onclick="startInterview()">Start Interview</button>
+    </div>
+
+    <script>
+        let sessionId = null;
+        let currentQuestion = 0;
+        let difficulty = '';
+        let userAnswers = [];
+
+        function addMessage(text, sender) {
+            const messagesDiv = document.getElementById('messages');
+            const messageDiv = document.createElement('div');
+            messageDiv.innerHTML = `<strong>${sender}:</strong> ${text}`;
+            messageDiv.style.marginBottom = '10px';
+            messagesDiv.appendChild(messageDiv);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        async function startInterview() {
+            document.getElementById('start-container').style.display = 'none';
+            addMessage('Welcome! Please select a difficulty level for your interview.', 'Bot');
+            document.getElementById('difficulty-selector').style.display = 'block';
+        }
+
+        async function selectDifficulty(level) {
+            difficulty = level;
+            document.getElementById('difficulty-selector').style.display = 'none';
+            addMessage(`You selected: ${level.toUpperCase()}`, 'You');
+            addMessage('Starting your interview with 5 questions...', 'Bot');
+            
+            // Start asking questions
+            await askNextQuestion();
+        }
+
+        async function askNextQuestion() {
+            if (currentQuestion >= 5) {
+                // Interview complete, evaluate
+                await evaluateInterview();
+                return;
+            }
+
+            try {
+                const response = await fetch('/conversation', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sessionId: sessionId,
+                        message: `Ask interview question number ${currentQuestion + 1} of 5 at ${difficulty} difficulty level based on the resume.`,
+                        action: 'ask_question',
+                        difficulty: difficulty,
+                        questionNumber: currentQuestion + 1
+                    })
+                });
+
+                const question = await response.json();
+                
+                if (question.sessionId) {
+                    sessionId = question.sessionId;
+                }
+
+                addMessage(question.question || question, 'Bot');
+                document.getElementById('answer-input').style.display = 'block';
+                
+            } catch (error) {
+                console.error('Error:', error);
+                addMessage('Error getting question. Please try again.', 'Bot');
+            }
+        }
+
+        async function submitAnswer() {
+            const answer = document.getElementById('userAnswer').value.trim();
+            
+            if (!answer) {
+                alert('Please provide an answer!');
+                return;
+            }
+
+            addMessage(answer, 'You');
+            document.getElementById('userAnswer').value = '';
+            document.getElementById('answer-input').style.display = 'none';
+
+            // Store answer
+            userAnswers.push({
+                question: currentQuestion + 1,
+                answer: answer
+            });
+
+            currentQuestion++;
+            
+            // Ask next question or evaluate
+            await askNextQuestion();
+        }
+
+        async function evaluateInterview() {
+            addMessage('Interview complete! Evaluating your answers...', 'Bot');
+
+            try {
+                const response = await fetch('/conversation', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sessionId: sessionId,
+                        message: `Evaluate these ${difficulty} difficulty interview answers and provide a score out of 100 with detailed feedback: ${JSON.stringify(userAnswers)}`,
+                        action: 'evaluate',
+                        answers: userAnswers
+                    })
+                });
+
+                const evaluation = await response.json();
+                addMessage(evaluation.evaluation || evaluation, 'Bot');
+                
+                // Show restart button
+                const messagesDiv = document.getElementById('messages');
+                const restartBtn = document.createElement('button');
+                restartBtn.textContent = 'Start New Interview';
+                restartBtn.onclick = () => location.reload();
+                restartBtn.style.marginTop = '20px';
+                messagesDiv.appendChild(restartBtn);
+                
+            } catch (error) {
+                console.error('Error:', error);
+                addMessage('Error evaluating answers. Please try again.', 'Bot');
+            }
+        }
+    </script>
+</body>
+</html>
