@@ -7,21 +7,13 @@ const parser = new PdfParser(this, 1);
 const { createEmbeddings } = require("./embedding");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 
-
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-exp" });
 
-// Home page
+// Home page - Render the interview chatbot
 router.get("/", async (req, res) => {
   try {
-    const connection = await MongoClient.connect(process.env.DB);
-    const db = connection.db("HireVision");
-    const collection = db.collection("docs");
-    // await collection.insertOne({ test: "Banu" });
-    await connection.close();
-
-    res.json("Banu");
-    //   res.render("index", { title: "Express" });
+    res.render("index.ejs", { title: "AI Interview Bot" });
   } catch (error) {
     console.error("Error rendering home:", error);
     res.status(500).send("Server error");
@@ -57,21 +49,6 @@ router.post("/load-document", async (req, res) => {
   try {
     parser.loadPDF("./uploads/resume.pdf");
 
-    // parser.on("pdfParser_dataReady", async (data) => {
-    //   await fs.writeFileSync("./context.txt", parser.getRawTextContent());
-    //   var content = await fs.readFileSync("./context.txt", "utf-8");
-    //   var splitContent = content.split("\n");
-
-    //   for(line of splitContent){
-    //     const embeddings = await createEmbeddings(line);
-    //     //console.log(embedding);
-
-    //     await Doc.create({text : line , embedding : embeddings});
-
-    //      res.json("Done");
-    //   }
-    // });
-
     parser.on("pdfParser_dataReady", async (data) => {
       await fs.writeFileSync("./context.txt", parser.getRawTextContent());
       const content = await fs.readFileSync("./context.txt", "utf-8");
@@ -85,148 +62,64 @@ router.post("/load-document", async (req, res) => {
           const embeddings = await createEmbeddings(line);
           await collection.insertOne({
             text: line,
-            embedding: embeddings, // <-- extract actual array
+            embedding: embeddings,
           });
         } catch (err) {
           console.error("Insert error for line:", line, err.message);
         }
       }
 
+      await connection.close();
       res.json({ message: "Done", totalLines: splitContent.length });
     });
   } catch (error) {
-    res.json("Dandanaka Done");
     console.log(error);
+    res.status(500).json({ error: "Error processing document" });
   }
 });
 
-// router.post("/conversation", async (req, res) => {
-//   try {
-//     let sessionId = req.body.sessionId;
-//     const connection = await MongoClient.connect(process.env.DB);
-//     const db = connection.db("HireVision");
-//     if (!sessionId) {
-//       const collection = db.collection("sessions");
-//       const sessionData = collection.insertOne({ createdAt: new Date() });
-//       sessionId = sessionData._id;
-//     }
-
-//     if (sessionId) {
-//       const collection = db.collection("sessions");
-
-//       const sessionData = await collection.findOne({
-//         _id: new ObjectId(sessionId),
-//       });
-
-//       if (sessionData) {
-//         sessionId = sessionData._id;
-//         return res.json("Session Found");
-//       } else {
-//         return res.json("Session Not Found");
-//       }
-//     }
-
-//     //Let's work on Conversation (RAG)
-
-//     const msg = req.body.message;
-//     const concollection = db.collection("conversations");
-//     await concollection.insertOne({
-//       sessionId: sessionId,
-//       message: msg,
-//       role: "USER",
-//       createdAt: new Date(),
-//     });
-
-//     // convert message to vector
-
-//     const messageVector = await createEmbeddings(req.body.message);
-
-//     const docsCollection = db.collection("docs");
-
-//     const vectorCursor = await docsCollection.aggregate([
-//       {
-//         $vectorSearch: {
-//           index: "vector",
-//           path: "embedding",
-//           queryVector: messageVector,
-//           numCandidates: 150,
-//           limit: 10,
-//         },
-//       },
-//       {
-//         $project: {
-//           _id: 0,
-//           text: 1,
-//           score: { $meta: "vectorSearchScore" },
-//         },
-//       },
-//     ]);
-
-//     // Collect results into an array
-//     const vectorSearchResults = [];
-//     for await (const doc of vectorCursor) {
-//       vectorSearchResults.push(doc);
-//     }
-
-//     // Send the array as JSON
-//     res.json(vectorSearchResults);
-//   } catch (e) {
-//     console.log(e);
-//   }
-// });
-
-
+// Interview conversation endpoint
 router.post("/conversation", async (req, res) => {
   try {
     let sessionId = req.body.sessionId;
     const connection = await MongoClient.connect(process.env.DB);
     const db = connection.db("HireVision");
+    
+    // Create or find session
     if (!sessionId) {
       const collection = db.collection("sessions");
-      const sessionData = collection.insertOne({ createdAt: new Date() });
-      sessionId = sessionData._id;
-    }
-
-    if (sessionId) {
-      const collection = db.collection("sessions");
-
-      const sessionData = await collection.findOne({
-        _id: new ObjectId(sessionId),
+      const sessionData = await collection.insertOne({ 
+        createdAt: new Date(),
+        difficulty: req.body.difficulty || 'medium'
       });
-
-      if (sessionData) {
-        sessionId = sessionData._id;
-        return res.json("Session Found");
-      } else {
-        return res.json("Session Not Found");
-      }
+      sessionId = sessionData.insertedId.toString();
     }
-
-    //Let's work on Conversation (RAG)
 
     const msg = req.body.message;
+    const action = req.body.action;
+
+    // Save user message
     const concollection = db.collection("conversations");
     await concollection.insertOne({
       sessionId: sessionId,
       message: msg,
       role: "USER",
+      action: action,
       createdAt: new Date(),
     });
 
-    // convert message to vector
-
-    const messageVector = await createEmbeddings(req.body.message);
-
+    // Get resume context from vector search - Use broader search for better context
+    const messageVector = await createEmbeddings("skills experience projects technologies education");
     const docsCollection = db.collection("docs");
 
-    const vectorCursor = await docsCollection.aggregate([
+    const vectorCursor = docsCollection.aggregate([
       {
         $vectorSearch: {
           index: "vector",
           path: "embedding",
           queryVector: messageVector,
-          numCandidates: 150,
-          limit: 10,
+          numCandidates: 200,
+          limit: 50,
         },
       },
       {
@@ -238,36 +131,106 @@ router.post("/conversation", async (req, res) => {
       },
     ]);
 
-    // Collect results into an array
     const vectorSearchResults = [];
     for await (const doc of vectorCursor) {
       vectorSearchResults.push(doc);
     }
 
-    // ✅ GEMINI AI INTEGRATION STARTS HERE
-    // const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    // const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-exp" });
-
     const context = vectorSearchResults.map(doc => doc.text).join("\n");
 
-    const prompt = `You are a humble helper who can answer questions from the given context.
+    let prompt = '';
 
-Context:
+    // Get previous questions to avoid repetition
+    const previousQuestions = await concollection.find({
+      sessionId: sessionId,
+      role: "ASSISTANT",
+      action: "ask_question"
+    }).toArray();
+    
+    const askedQuestions = previousQuestions.map(q => q.message).join("\n");
+
+    // Different prompts based on action
+    if (action === 'ask_question') {
+      const difficulty = req.body.difficulty;
+      const questionNumber = req.body.questionNumber;
+      
+      prompt = `You are an expert technical interviewer. 
+
+RESUME CONTENT:
 ${context}
 
-Question: ${msg}
+DIFFICULTY LEVEL: ${difficulty.toUpperCase()}
 
-Please provide a helpful answer based only on the context above.`;
+PREVIOUSLY ASKED QUESTIONS (DO NOT REPEAT):
+${askedQuestions || "None"}
 
+TASK: Ask question ${questionNumber} of 5.
+
+STRICT REQUIREMENTS:
+1. The question MUST be DIRECTLY based on specific skills, technologies, or projects mentioned in the resume above
+2. For ${difficulty} difficulty:
+   - EASY: Basic concepts and definitions from their listed skills
+   - MEDIUM: Practical application and problem-solving scenarios from their projects
+   - HARD: Deep technical knowledge, system design, and complex scenarios related to their experience
+3. DO NOT ask generic questions - reference SPECIFIC items from the resume (e.g., "In your Kongu Arts project...", "Regarding your Node.js experience...", "About the MongoDB database you used...")
+4. Ask ONLY ONE question
+5. Make it different from previously asked questions
+6. Be specific and technical
+
+YOUR QUESTION:`;
+    } 
+    else if (action === 'evaluate') {
+      const answers = req.body.answers;
+      
+      prompt = `You are an interview evaluator. Based on this resume:
+
+${context}
+
+The candidate answered 5 ${req.body.difficulty || 'medium'} difficulty questions:
+${JSON.stringify(answers, null, 2)}
+
+Please evaluate their performance and provide:
+1. Overall score out of 100
+2. Detailed feedback on each answer
+3. Strengths and areas for improvement
+4. Final recommendation
+
+Format your response clearly with the score at the top.`;
+    }
+
+    // Get AI response
     const result = await model.generateContent(prompt);
     const answer = result.response.text();
 
-    //console.log(prompt);
+    // Save bot response
+    await concollection.insertOne({
+      sessionId: sessionId,
+      message: answer,
+      role: "ASSISTANT",
+      action: action,
+      createdAt: new Date(),
+    });
 
-    // Send the array as JSON
-    res.json(answer);
+    await connection.close();
+
+    // Send response based on action
+    if (action === 'ask_question') {
+      res.json({ 
+        question: answer,
+        sessionId: sessionId 
+      });
+    } else if (action === 'evaluate') {
+      res.json({ 
+        evaluation: answer,
+        sessionId: sessionId 
+      });
+    } else {
+      res.json(answer);
+    }
+
   } catch (e) {
-    console.log(e);
+    console.error("Conversation error:", e);
+    res.status(500).json({ error: e.message });
   }
 });
 

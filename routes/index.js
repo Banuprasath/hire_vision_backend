@@ -3,12 +3,39 @@ const router = express.Router();
 const fs = require("fs");
 const { MongoClient, ObjectId } = require("mongodb");
 const PdfParser = require("pdf2json");
-const parser = new PdfParser(this, 1);
 const { createEmbeddings } = require("./embedding");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
+const multer = require("multer");
+const path = require("path");
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-exp" });
+
+// Configure multer for file upload
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    const uploadDir = "./uploads";
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+    cb(null, uploadDir);
+  },
+  filename: function (req, file, cb) {
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    cb(null, "resume-" + uniqueSuffix + path.extname(file.originalname));
+  },
+});
+
+const upload = multer({
+  storage: storage,
+  fileFilter: function (req, file, cb) {
+    if (path.extname(file.originalname).toLowerCase() !== ".pdf") {
+      return cb(new Error("Only PDF files are allowed"));
+    }
+    cb(null, true);
+  },
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
+});
 
 // Home page - Render the interview chatbot
 router.get("/", async (req, res) => {
@@ -44,34 +71,75 @@ router.get("/embeddings", async (req, res) => {
   }
 });
 
-// Load PDF, generate embeddings, store in MongoDB
-router.post("/load-document", async (req, res) => {
+// Load PDF, generate embeddings, store in MongoDB - NOW WITH UPLOAD
+router.post("/load-document", upload.single("resume"), async (req, res) => {
   try {
-    parser.loadPDF("./uploads/resume.pdf");
+    if (!req.file) {
+      return res.status(400).json({ error: "No PDF file uploaded" });
+    }
+
+    const pdfPath = req.file.path;
+    const parser = new PdfParser(this, 1);
+    
+    parser.loadPDF(pdfPath);
 
     parser.on("pdfParser_dataReady", async (data) => {
-      await fs.writeFileSync("./context.txt", parser.getRawTextContent());
-      const content = await fs.readFileSync("./context.txt", "utf-8");
-      const connection = await MongoClient.connect(process.env.DB);
-      const db = connection.db("HireVision");
-      const collection = db.collection("docs");
-      const splitContent = content.split("\n").filter((l) => l.trim() !== "");
+      try {
+        const contextPath = `./context-${Date.now()}.txt`;
+        await fs.writeFileSync(contextPath, parser.getRawTextContent());
+        const content = await fs.readFileSync(contextPath, "utf-8");
+        
+        const connection = await MongoClient.connect(process.env.DB);
+        const db = connection.db("HireVision");
+        const collection = db.collection("docs");
+        
+        // Create a session for this uploaded document
+        const sessionCollection = db.collection("sessions");
+        const session = await sessionCollection.insertOne({
+          createdAt: new Date(),
+          pdfPath: pdfPath,
+          fileName: req.file.originalname,
+        });
+        
+        const sessionId = session.insertedId.toString();
+        
+        const splitContent = content.split("\n").filter((l) => l.trim() !== "");
 
-      for (const line of splitContent) {
-        try {
-          const embeddings = await createEmbeddings(line);
-          await collection.insertOne({
-            text: line,
-            embedding: embeddings,
-          });
-        } catch (err) {
-          console.error("Insert error for line:", line, err.message);
+        for (const line of splitContent) {
+          try {
+            const embeddings = await createEmbeddings(line);
+            await collection.insertOne({
+              text: line,
+              embedding: embeddings,
+              sessionId: sessionId, // Link to session
+            });
+          } catch (err) {
+            console.error("Insert error for line:", line, err.message);
+          }
         }
-      }
 
-      await connection.close();
-      res.json({ message: "Done", totalLines: splitContent.length });
+        await connection.close();
+        
+        // Clean up temp context file
+        fs.unlinkSync(contextPath);
+        
+        res.json({ 
+          message: "Document processed successfully", 
+          totalLines: splitContent.length,
+          sessionId: sessionId,
+          fileName: req.file.originalname
+        });
+      } catch (err) {
+        console.error("Processing error:", err);
+        res.status(500).json({ error: "Error processing PDF content" });
+      }
     });
+
+    parser.on("pdfParser_dataError", (err) => {
+      console.error("PDF parsing error:", err);
+      res.status(500).json({ error: "Error parsing PDF file" });
+    });
+
   } catch (error) {
     console.log(error);
     res.status(500).json({ error: "Error processing document" });
@@ -85,14 +153,9 @@ router.post("/conversation", async (req, res) => {
     const connection = await MongoClient.connect(process.env.DB);
     const db = connection.db("HireVision");
     
-    // Create or find session
+    // Validate session exists
     if (!sessionId) {
-      const collection = db.collection("sessions");
-      const sessionData = await collection.insertOne({ 
-        createdAt: new Date(),
-        difficulty: req.body.difficulty || 'medium'
-      });
-      sessionId = sessionData.insertedId.toString();
+      return res.status(400).json({ error: "Session ID is required. Please upload a resume first." });
     }
 
     const msg = req.body.message;
@@ -108,8 +171,8 @@ router.post("/conversation", async (req, res) => {
       createdAt: new Date(),
     });
 
-    // Get resume context from vector search
-    const messageVector = await createEmbeddings(msg);
+    // Get resume context from vector search - FILTERED BY SESSION
+    const messageVector = await createEmbeddings("skills experience projects technologies education");
     const docsCollection = db.collection("docs");
 
     const vectorCursor = docsCollection.aggregate([
@@ -118,8 +181,13 @@ router.post("/conversation", async (req, res) => {
           index: "vector",
           path: "embedding",
           queryVector: messageVector,
-          numCandidates: 150,
-          limit: 10,
+          numCandidates: 200,
+          limit: 50,
+        },
+      },
+      {
+        $match: {
+          sessionId: sessionId, // Only get docs from this session
         },
       },
       {
@@ -140,18 +208,44 @@ router.post("/conversation", async (req, res) => {
 
     let prompt = '';
 
+    // Get previous questions to avoid repetition
+    const previousQuestions = await concollection.find({
+      sessionId: sessionId,
+      role: "ASSISTANT",
+      action: "ask_question"
+    }).toArray();
+    
+    const askedQuestions = previousQuestions.map(q => q.message).join("\n");
+
     // Different prompts based on action
     if (action === 'ask_question') {
       const difficulty = req.body.difficulty;
       const questionNumber = req.body.questionNumber;
       
-      prompt = `You are an interview bot. Based on this resume context:
+      prompt = `You are an expert technical interviewer. 
 
+RESUME CONTENT:
 ${context}
 
-Ask question number ${questionNumber} out of 5 at ${difficulty} difficulty level. 
-The question should be relevant to the candidate's skills and experience mentioned in the resume.
-Ask only ONE clear and specific question. Do not provide any explanation or context, just the question.`;
+DIFFICULTY LEVEL: ${difficulty.toUpperCase()}
+
+PREVIOUSLY ASKED QUESTIONS (DO NOT REPEAT):
+${askedQuestions || "None"}
+
+TASK: Ask question ${questionNumber} of 5.
+
+STRICT REQUIREMENTS:
+1. The question MUST be DIRECTLY based on specific skills, technologies, or projects mentioned in the resume above
+2. For ${difficulty} difficulty:
+   - EASY: Basic concepts and definitions from their listed skills
+   - MEDIUM: Practical application and problem-solving scenarios from their projects
+   - HARD: Deep technical knowledge, system design, and complex scenarios related to their experience
+3. DO NOT ask generic questions - reference SPECIFIC items from the resume (e.g., "In your Kongu Arts project...", "Regarding your Node.js experience...", "About the MongoDB database you used...")
+4. Ask ONLY ONE question
+5. Make it different from previously asked questions
+6. Be specific and technical
+
+YOUR QUESTION:`;
     } 
     else if (action === 'evaluate') {
       const answers = req.body.answers;
