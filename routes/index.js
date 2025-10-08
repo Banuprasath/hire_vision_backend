@@ -37,6 +37,18 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
 });
 
+// Middleware to validate userId
+const validateUser = (req, res, next) => {
+  const userId = req.body.userId || req.headers['x-user-id'];
+  
+  if (!userId) {
+    return res.status(401).json({ error: "User authentication required" });
+  }
+  
+  req.userId = userId;
+  next();
+};
+
 // Home page - Render the interview chatbot
 router.get("/", async (req, res) => {
   try {
@@ -71,13 +83,14 @@ router.get("/embeddings", async (req, res) => {
   }
 });
 
-// Load PDF, generate embeddings, store in MongoDB - NOW WITH UPLOAD
-router.post("/load-document", upload.single("resume"), async (req, res) => {
+// Load PDF, generate embeddings, store in MongoDB - WITH USER ID
+router.post("/load-document", upload.single("resume"), validateUser, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "No PDF file uploaded" });
     }
 
+    const userId = req.userId;
     const pdfPath = req.file.path;
     const parser = new PdfParser(this, 1);
     
@@ -93,9 +106,10 @@ router.post("/load-document", upload.single("resume"), async (req, res) => {
         const db = connection.db("HireVision");
         const collection = db.collection("docs");
         
-        // Create a session for this uploaded document
+        // Create a session for this uploaded document with userId
         const sessionCollection = db.collection("sessions");
         const session = await sessionCollection.insertOne({
+          userId: userId, // ADDED: Link to user
           createdAt: new Date(),
           pdfPath: pdfPath,
           fileName: req.file.originalname,
@@ -111,7 +125,8 @@ router.post("/load-document", upload.single("resume"), async (req, res) => {
             await collection.insertOne({
               text: line,
               embedding: embeddings,
-              sessionId: sessionId, // Link to session
+              sessionId: sessionId,
+              userId: userId, // ADDED: Link to user
             });
           } catch (err) {
             console.error("Insert error for line:", line, err.message);
@@ -146,170 +161,118 @@ router.post("/load-document", upload.single("resume"), async (req, res) => {
   }
 });
 
-// Interview conversation endpoint
-// router.post("/conversation", async (req, res) => {
+// ATS Analysis endpoint - WITH USER ID
+// router.post("/analyze-ats", upload.single("resume"), validateUser, async (req, res) => {
 //   try {
-//     let sessionId = req.body.sessionId;
-//     const connection = await MongoClient.connect(process.env.DB);
-//     const db = connection.db("HireVision");
-    
-//     // Validate session exists
-//     if (!sessionId) {
-//       return res.status(400).json({ error: "Session ID is required. Please upload a resume first." });
+//     if (!req.file) {
+//       return res.status(400).json({ error: "No PDF file uploaded" });
 //     }
 
-//     const msg = req.body.message;
-//     const action = req.body.action;
+//     const userId = req.userId;
+//     const jobDescription = req.body.jobDescription || "";
+//     const pdfPath = req.file.path;
+//     const parser = new PdfParser(this, 1);
+    
+//     parser.loadPDF(pdfPath);
 
-//     // Save user message
-//     const concollection = db.collection("conversations");
-//     await concollection.insertOne({
-//       sessionId: sessionId,
-//       message: msg,
-//       role: "USER",
-//       action: action,
-//       createdAt: new Date(),
+//     parser.on("pdfParser_dataReady", async (data) => {
+//       try {
+//         const resumeText = parser.getRawTextContent();
+        
+//         const prompt = `You are an ATS (Applicant Tracking System) analyzer. Analyze this resume against the job description and provide a detailed ATS compatibility score.
+
+// RESUME:
+// ${resumeText}
+
+// JOB DESCRIPTION:
+// ${jobDescription || "General software engineering position"}
+
+// Provide your analysis in this EXACT JSON format (no markdown, just raw JSON):
+// {
+//   "overallScore": 78,
+//   "matchingKeywords": ["JavaScript", "React", "Node.js", "MongoDB", "AWS"],
+//   "missingKeywords": ["Docker", "Kubernetes", "GraphQL", "Redis"],
+//   "recommendations": [
+//     {
+//       "category": "Skills",
+//       "suggestion": "Add Docker and Kubernetes to your technical skills section",
+//       "impact": "High"
+//     },
+//     {
+//       "category": "Format",
+//       "suggestion": "Use bullet points instead of paragraphs for better ATS parsing",
+//       "impact": "Medium"
+//     },
+//     {
+//       "category": "Keywords",
+//       "suggestion": "Include more industry-specific terms from the job description",
+//       "impact": "High"
+//     },
+//     {
+//       "category": "Experience",
+//       "suggestion": "Quantify your achievements with specific metrics and numbers",
+//       "impact": "Medium"
+//     }
+//   ]
+// }
+
+// IMPORTANT: Return ONLY the JSON object, no additional text or formatting.`;
+
+//         const result = await model.generateContent(prompt);
+//         let analysisText = result.response.text();
+        
+//         analysisText = analysisText.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+//         const analysis = JSON.parse(analysisText);
+        
+//         const connection = await MongoClient.connect(process.env.DB);
+//         const db = connection.db("HireVision");
+//         const sessionCollection = db.collection("sessions");
+        
+//         const session = await sessionCollection.insertOne({
+//           userId: userId, // ADDED: Link to user
+//           createdAt: new Date(),
+//           pdfPath: pdfPath,
+//           fileName: req.file.originalname,
+//           atsScore: analysis.overallScore,
+//           analysis: analysis,
+//           jobDescription: jobDescription,
+//         });
+        
+//         await connection.close();
+        
+//         res.json({
+//           success: true,
+//           sessionId: session.insertedId.toString(),
+//           ...analysis
+//         });
+        
+//       } catch (err) {
+//         console.error("Analysis error:", err);
+//         res.status(500).json({ error: "Error analyzing resume: " + err.message });
+//       }
 //     });
 
-//     // Get resume context from vector search - FILTERED BY SESSION
-//     const messageVector = await createEmbeddings("skills experience projects technologies education");
-//     const docsCollection = db.collection("docs");
-
-//     const vectorCursor = docsCollection.aggregate([
-//       {
-//         $vectorSearch: {
-//           index: "vector",
-//           path: "embedding",
-//           queryVector: messageVector,
-//           numCandidates: 200,
-//           limit: 50,
-//         },
-//       },
-//       {
-//         $match: {
-//           sessionId: sessionId, // Only get docs from this session
-//         },
-//       },
-//       {
-//         $project: {
-//           _id: 0,
-//           text: 1,
-//           score: { $meta: "vectorSearchScore" },
-//         },
-//       },
-//     ]);
-
-//     const vectorSearchResults = [];
-//     for await (const doc of vectorCursor) {
-//       vectorSearchResults.push(doc);
-//     }
-
-//     const context = vectorSearchResults.map(doc => doc.text).join("\n");
-
-//     let prompt = '';
-
-//     // Get previous questions to avoid repetition
-//     const previousQuestions = await concollection.find({
-//       sessionId: sessionId,
-//       role: "ASSISTANT",
-//       action: "ask_question"
-//     }).toArray();
-    
-//     const askedQuestions = previousQuestions.map(q => q.message).join("\n");
-
-//     // Different prompts based on action
-//     if (action === 'ask_question') {
-//       const difficulty = req.body.difficulty;
-//       const questionNumber = req.body.questionNumber;
-      
-//       prompt = `You are an expert technical interviewer. 
-
-// RESUME CONTENT:
-// ${context}
-
-// DIFFICULTY LEVEL: ${difficulty.toUpperCase()}
-
-// PREVIOUSLY ASKED QUESTIONS (DO NOT REPEAT):
-// ${askedQuestions || "None"}
-
-// TASK: Ask question ${questionNumber} of 5.
-
-// STRICT REQUIREMENTS:
-// 1. The question MUST be DIRECTLY based on specific skills, technologies, or projects mentioned in the resume above
-// 2. For ${difficulty} difficulty:
-//    - EASY: Basic concepts and definitions from their listed skills
-//    - MEDIUM: Practical application and problem-solving scenarios from their projects
-//    - HARD: Deep technical knowledge, system design, and complex scenarios related to their experience
-// 3. DO NOT ask generic questions - reference SPECIFIC items from the resume (e.g., "In your Kongu Arts project...", "Regarding your Node.js experience...", "About the MongoDB database you used...")
-// 4. Ask ONLY ONE question
-// 5. Make it different from previously asked questions
-// 6. Be specific and technical
-
-// YOUR QUESTION:`;
-//     } 
-//     else if (action === 'evaluate') {
-//       const answers = req.body.answers;
-      
-//       prompt = `You are an interview evaluator. Based on this resume:
-
-// ${context}
-
-// The candidate answered 5 ${req.body.difficulty || 'medium'} difficulty questions:
-// ${JSON.stringify(answers, null, 2)}
-
-// Please evaluate their performance and provide:
-// 1. Overall score out of 100
-// 2. Detailed feedback on each answer
-// 3. Strengths and areas for improvement
-// 4. Final recommendation
-
-// Format your response clearly with the score at the top.`;
-//     }
-
-//     // Get AI response
-//     const result = await model.generateContent(prompt);
-//     const answer = result.response.text();
-
-//     // Save bot response
-//     await concollection.insertOne({
-//       sessionId: sessionId,
-//       message: answer,
-//       role: "ASSISTANT",
-//       action: action,
-//       createdAt: new Date(),
+//     parser.on("pdfParser_dataError", (err) => {
+//       console.error("PDF parsing error:", err);
+//       res.status(500).json({ error: "Error parsing PDF file" });
 //     });
 
-//     await connection.close();
-
-//     // Send response based on action
-//     if (action === 'ask_question') {
-//       res.json({ 
-//         question: answer,
-//         sessionId: sessionId 
-//       });
-//     } else if (action === 'evaluate') {
-//       res.json({ 
-//         evaluation: answer,
-//         sessionId: sessionId 
-//       });
-//     } else {
-//       res.json(answer);
-//     }
-
-//   } catch (e) {
-//     console.error("Conversation error:", e);
-//     res.status(500).json({ error: e.message });
+//   } catch (error) {
+//     console.log(error);
+//     res.status(500).json({ error: "Error processing document" });
 //   }
 // });
-//ATS SCORE ENDPOINT
 
-// ATS Analysis endpoint
-router.post("/analyze-ats", upload.single("resume"), async (req, res) => {
+
+
+// ATS Analysis endpoint - WITH USER ID AND EMBEDDINGS
+router.post("/analyze-ats", upload.single("resume"), validateUser, async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "No PDF file uploaded" });
     }
 
+    const userId = req.userId;
     const jobDescription = req.body.jobDescription || "";
     const pdfPath = req.file.path;
     const parser = new PdfParser(this, 1);
@@ -320,7 +283,40 @@ router.post("/analyze-ats", upload.single("resume"), async (req, res) => {
       try {
         const resumeText = parser.getRawTextContent();
         
-        // Use Gemini to analyze ATS compatibility
+        const connection = await MongoClient.connect(process.env.DB);
+        const db = connection.db("HireVision");
+        
+        // STEP 1: Create session first
+        const sessionCollection = db.collection("sessions");
+        const session = await sessionCollection.insertOne({
+          userId: userId,
+          createdAt: new Date(),
+          pdfPath: pdfPath,
+          fileName: req.file.originalname,
+          jobDescription: jobDescription,
+        });
+        
+        const sessionId = session.insertedId.toString();
+        
+        // STEP 2: Create embeddings for RAG (same as load-document)
+        const docsCollection = db.collection("docs");
+        const splitContent = resumeText.split("\n").filter((l) => l.trim() !== "");
+
+        for (const line of splitContent) {
+          try {
+            const embeddings = await createEmbeddings(line);
+            await docsCollection.insertOne({
+              text: line,
+              embedding: embeddings,
+              sessionId: sessionId,
+              userId: userId,
+            });
+          } catch (err) {
+            console.error("Insert error for line:", line, err.message);
+          }
+        }
+        
+        // STEP 3: Do ATS analysis with Gemini
         const prompt = `You are an ATS (Applicant Tracking System) analyzer. Analyze this resume against the job description and provide a detailed ATS compatibility score.
 
 RESUME:
@@ -363,31 +359,26 @@ IMPORTANT: Return ONLY the JSON object, no additional text or formatting.`;
         const result = await model.generateContent(prompt);
         let analysisText = result.response.text();
         
-        // Clean up the response - remove markdown code blocks if present
         analysisText = analysisText.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-        
-        // Parse the JSON response
         const analysis = JSON.parse(analysisText);
         
-        // Store in MongoDB for session tracking
-        const connection = await MongoClient.connect(process.env.DB);
-        const db = connection.db("HireVision");
-        const sessionCollection = db.collection("sessions");
-        
-        const session = await sessionCollection.insertOne({
-          createdAt: new Date(),
-          pdfPath: pdfPath,
-          fileName: req.file.originalname,
-          atsScore: analysis.overallScore,
-          analysis: analysis,
-          jobDescription: jobDescription,
-        });
+        // STEP 4: Update session with ATS results
+        await sessionCollection.updateOne(
+          { _id: session.insertedId },
+          { 
+            $set: { 
+              atsScore: analysis.overallScore,
+              analysis: analysis 
+            } 
+          }
+        );
         
         await connection.close();
         
         res.json({
           success: true,
-          sessionId: session.insertedId.toString(),
+          sessionId: sessionId,
+          totalLines: splitContent.length, // Added for confirmation
           ...analysis
         });
         
@@ -408,33 +399,49 @@ IMPORTANT: Return ONLY the JSON object, no additional text or formatting.`;
   }
 });
 
-// Interview conversation endpoint
-router.post("/conversation", async (req, res) => {
+
+
+// Interview conversation endpoint - WITH USER ID FILTERING
+router.post("/conversation", validateUser, async (req, res) => {
   try {
     let sessionId = req.body.sessionId;
+    const userId = req.userId;
+    
     const connection = await MongoClient.connect(process.env.DB);
     const db = connection.db("HireVision");
     
-    // Validate session exists
+    // Validate session exists AND belongs to user
     if (!sessionId) {
       return res.status(400).json({ error: "Session ID is required. Please upload a resume first." });
     }
 
+    // ADDED: Verify session belongs to user
+    const sessionCollection = db.collection("sessions");
+    const session = await sessionCollection.findOne({
+      _id: new ObjectId(sessionId),
+      userId: userId
+    });
+
+    if (!session) {
+      return res.status(403).json({ error: "Session not found or access denied" });
+    }
+
     const msg = req.body.message;
-    const action = req.body.action || 'chat'; // Default to 'chat' if no action provided
+    const action = req.body.action || 'chat';
 
     // Save user message
     const concollection = db.collection("conversations");
     await concollection.insertOne({
       sessionId: sessionId,
+      userId: userId, // ADDED: Link to user
       message: msg,
       role: "USER",
       action: action,
       createdAt: new Date(),
     });
 
-    // Get resume context from vector search - FILTERED BY SESSION
-    const messageVector = await createEmbeddings(msg); // Use actual user message for better context
+    // Get resume context from vector search - FILTERED BY SESSION AND USER
+    const messageVector = await createEmbeddings(msg);
     const docsCollection = db.collection("docs");
 
     const vectorCursor = docsCollection.aggregate([
@@ -450,6 +457,7 @@ router.post("/conversation", async (req, res) => {
       {
         $match: {
           sessionId: sessionId,
+          userId: userId, // ADDED: Filter by user
         },
       },
       {
@@ -469,11 +477,12 @@ router.post("/conversation", async (req, res) => {
     const context = vectorSearchResults.map(doc => doc.text).join("\n");
 
     let prompt = '';
-    let responseKey = 'answer'; // Default response key
+    let responseKey = 'answer';
 
-    // Get conversation history
+    // Get conversation history - FILTERED BY USER
     const conversationHistory = await concollection.find({
-      sessionId: sessionId
+      sessionId: sessionId,
+      userId: userId // ADDED: Filter by user
     }).sort({ createdAt: 1 }).limit(10).toArray();
     
     const chatHistory = conversationHistory.map(c => 
@@ -482,7 +491,6 @@ router.post("/conversation", async (req, res) => {
 
     // Different prompts based on action
     if (action === 'chat' || !action) {
-      // NEW: General chat action for the React interface
       prompt = `You are an AI interview assistant. You have access to the candidate's resume and can have a natural conversation about their experience, skills, and background.
 
 RESUME CONTENT:
@@ -507,9 +515,9 @@ YOUR RESPONSE:`;
       const difficulty = req.body.difficulty;
       const questionNumber = req.body.questionNumber;
       
-      // Get previous questions to avoid repetition
       const previousQuestions = await concollection.find({
         sessionId: sessionId,
+        userId: userId, // ADDED: Filter by user
         role: "ASSISTANT",
         action: "ask_question"
       }).toArray();
@@ -562,13 +570,12 @@ Format your response clearly with the score at the top.`;
       responseKey = 'evaluation';
     }
 
-    // Get AI response
     const result = await model.generateContent(prompt);
     const answer = result.response.text();
 
-    // Save bot response
     await concollection.insertOne({
       sessionId: sessionId,
+      userId: userId, // ADDED: Link to user
       message: answer,
       role: "ASSISTANT",
       action: action,
@@ -577,7 +584,6 @@ Format your response clearly with the score at the top.`;
 
     await connection.close();
 
-    // Send unified response format
     res.json({ 
       [responseKey]: answer,
       sessionId: sessionId 
@@ -588,4 +594,5 @@ Format your response clearly with the score at the top.`;
     res.status(500).json({ error: e.message });
   }
 });
+
 module.exports = router;
