@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Interview - HireVision</title>
+  <style>
+    * { box-sizing: border-box; margin:0; padding:0; }
+    body { font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif; background:#f5f7fa; color:#111; }
+    .navbar { background: linear-gradient(135deg,#667eea 0%,#764ba2 100%); color:#fff; padding:1.25rem 2rem; display:flex; justify-content:space-between; align-items:center; }
+    .container { max-width:920px; margin:2rem auto; padding:0 1.25rem; }
+    .card { background:#fff; padding:1.4rem; border-radius:14px; box-shadow:0 6px 22px rgba(22,28,45,0.06); margin-bottom:1.25rem; }
+    h1,h2 { font-weight:600; }
+    .btn { padding:.6rem 1rem; border-radius:8px; border:0; font-weight:600; cursor:pointer; transition:all .18s ease; }
+    .btn-primary { background:linear-gradient(135deg,#667eea,#764ba2); color:#fff; }
+    .btn-secondary { background:#eef2ff; color:#333; }
+    .btn-success { background:#22c55e; color:#fff; }
+    .difficulty-select { display:flex; gap:1rem; margin:1rem 0; }
+    .difficulty-btn { flex:1; padding:.8rem; border-radius:10px; border:1px solid #e8eaf6; background:#fff; cursor:pointer; }
+    .difficulty-btn.active { border-color:#667eea; background:#f0f4ff; box-shadow:inset 0 -3px 0 rgba(102,126,234,0.06); }
+    .chat-box { height:360px; overflow:auto; padding:1rem; background:#fbfcff; border-radius:10px; border:1px solid #eef2ff; }
+    .message { display:inline-block; padding:.9rem; margin:.5rem 0; border-radius:10px; max-width:78%; }
+    .message.user { background:#667eea; color:#fff; margin-left:auto; }
+    .message.assistant { background:#fff; border:1px solid #eef2ff; color:#111; }
+    textarea { width:100%; padding:.9rem; border-radius:10px; border:1px solid #e8eaf6; min-height:96px; resize:vertical; font-family:inherit; }
+    textarea:focus { outline: none; border-color: #667eea; }
+    .question-card { background:#f7f9ff; padding:1.25rem; border-radius:10px; border-left:4px solid #667eea; margin:0.75rem 0; }
+    .loading { text-align:center; padding:1.25rem; color:#667eea; }
+    .small { font-size:.9rem; color:#555; }
+    /* Modal */
+    .modal-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.35); display:none; align-items:center; justify-content:center; z-index:999; }
+    .modal { background:#fff; padding:1.5rem; border-radius:12px; width:90%; max-width:520px; box-shadow:0 12px 40px rgba(9,10,12,.18); }
+    .score-large { font-size:3.2rem; font-weight:700; color:#667eea; text-align:center; margin:0.5rem 0; }
+    .modal .meta { text-align:center; color:#444; margin-bottom:1rem; }
+    .result-list { margin-top:1rem; }
+    .result-list li { margin:0.4rem 0; }
+    .muted { color:#666; font-size:.95rem; }
+    .flex { display:flex; gap:.6rem; }
+    .gap-top { margin-top:.8rem; }
+  </style>
+</head>
+<body>
+  <nav class="navbar">
+    <h1>🎯 HireVision Interview</h1>
+    <a href="/" class="btn btn-secondary">Back to Home</a>
+  </nav>
+
+  <div class="container">
+    <!-- Mode -->
+    <div class="card" id="modeSelection">
+      <h2>Choose Interview Mode</h2>
+      <div class="difficulty-select" style="margin-top:.75rem;">
+        <button class="btn btn-primary" onclick="startChat()">💬 Chat Mode</button>
+        <button class="btn btn-primary" onclick="showQuestionMode()">❓ Question Mode</button>
+      </div>
+      <p class="small">Question Mode: the system will ask exactly 5 resume-based questions and show a final evaluation popup.</p>
+    </div>
+
+    <!-- Question Settings -->
+    <div class="card" id="questionSettings" style="display:none;">
+      <h2>Interview Settings</h2>
+      <p class="small">Select a difficulty level (affects question complexity)</p>
+      <div class="difficulty-select">
+        <button class="difficulty-btn" data-diff="easy" onclick="selectDifficulty(event,'easy')">
+          <strong>Easy</strong><br><span class="muted">Basic concepts</span>
+        </button>
+        <button class="difficulty-btn" data-diff="medium" onclick="selectDifficulty(event,'medium')">
+          <strong>Medium</strong><br><span class="muted">Practical scenarios</span>
+        </button>
+        <button class="difficulty-btn" data-diff="hard" onclick="selectDifficulty(event,'hard')">
+          <strong>Hard</strong><br><span class="muted">Advanced topics</span>
+        </button>
+      </div>
+      <div style="margin-top: .75rem;">
+        <button id="startQuestionsBtn" class="btn btn-primary" onclick="startQuestions()" disabled>Start Interview (5 Questions)</button>
+        <button class="btn btn-secondary" onclick="backToMode()">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Chat Interface - UPDATED -->
+    <div class="card" id="chatInterface" style="display:none;">
+      <h2>Chat with AI Interviewer</h2>
+      <div class="chat-box" id="chatBox"></div>
+      <div style="margin-top:.75rem;">
+        <textarea id="chatInput" placeholder="Type your message..."></textarea>
+        <div style="margin-top:.5rem; display:flex; gap:.5rem; flex-wrap:wrap;">
+          <button class="btn btn-primary" onclick="sendChatMessage()">Send</button>
+          <button class="btn btn-success" onclick="finishChatInterview()">✓ Finish Interview & Get Results</button>
+          <button class="btn btn-secondary" onclick="resetAll()">Reset</button>
+        </div>
+      </div>
+      <p class="small gap-top">💡 Click "Finish Interview" when ready to see your evaluation results</p>
+    </div>
+
+    <!-- Question Interface -->
+    <div class="card" id="questionInterface" style="display:none;">
+      <h2>Question <span id="currentQuestion">1</span>/5</h2>
+      <div class="question-card" id="questionText">Loading question...</div>
+      <textarea id="answerInput" placeholder="Type your answer here..."></textarea>
+      <div style="margin-top:.75rem;">
+        <button id="submitAnswerBtn" class="btn btn-primary" onclick="submitAnswer()">Submit Answer</button>
+        <button class="btn btn-secondary" onclick="cancelQuestions()">Cancel</button>
+      </div>
+      <p class="small gap-top">Tip: keep answers concise and focused on resume experiences.</p>
+    </div>
+
+    <!-- Full evaluation area -->
+    <div id="evaluationResults" style="display:none;" class="card"></div>
+  </div>
+
+  <!-- Modal for final score -->
+  <div id="resultModalBackdrop" class="modal-backdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle">Interview Result</h2>
+      <div class="meta">Final Interview Evaluation</div>
+      <div class="score-large" id="modalScore">-- / 100</div>
+      <div id="modalSummary" class="muted" style="text-align:center;"></div>
+
+      <div class="result-list" id="modalDetails"></div>
+
+      <div style="display:flex; justify-content:center; gap:.6rem; margin-top:1rem;">
+        <button class="btn btn-primary" onclick="closeModal()">Close</button>
+        <button class="btn btn-secondary" onclick="viewFullEvaluation()">View full evaluation</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // sessionId - try URL param or path fallback
+    let sessionId = new URLSearchParams(window.location.search).get('sessionId') || 
+                    (window.location.pathname.split('/').pop() || null);
+    let currentDifficulty = '';
+    let currentQuestionNum = 1;
+    let answers = [];
+    let isAsking = false; // prevent duplicate parallel calls
+
+    function backToMode(){
+      document.getElementById('questionSettings').style.display = 'none';
+      document.getElementById('modeSelection').style.display = 'block';
+    }
+
+    function showQuestionMode(){
+      document.getElementById('modeSelection').style.display = 'none';
+      document.getElementById('questionSettings').style.display = 'block';
+    }
+
+    function selectDifficulty(evt, diff){
+      currentDifficulty = diff;
+      document.querySelectorAll('.difficulty-btn').forEach(b => b.classList.remove('active'));
+      evt.currentTarget.classList.add('active');
+      document.getElementById('startQuestionsBtn').disabled = false;
+    }
+
+    function startQuestions(){
+      if(!currentDifficulty){
+        alert('Select difficulty first');
+        return;
+      }
+      // reset state
+      currentQuestionNum = 1;
+      answers = [];
+      document.getElementById('questionSettings').style.display = 'none';
+      document.getElementById('questionInterface').style.display = 'block';
+      document.getElementById('currentQuestion').textContent = currentQuestionNum;
+      loadNextQuestion();
+    }
+
+    function cancelQuestions(){
+      if(confirm('Stop the interview and return to mode selection?')){
+        resetAll();
+      }
+    }
+
+    function resetAll(){
+      sessionId = new URLSearchParams(window.location.search).get('sessionId') || null;
+      currentDifficulty = '';
+      currentQuestionNum = 1;
+      answers = [];
+      isAsking = false;
+      document.getElementById('modeSelection').style.display = 'block';
+      document.getElementById('questionSettings').style.display = 'none';
+      document.getElementById('questionInterface').style.display = 'none';
+      document.getElementById('chatInterface').style.display = 'none';
+      document.getElementById('evaluationResults').style.display = 'none';
+      document.getElementById('chatBox').innerHTML = '';
+      closeModal();
+    }
+
+    function startChat(){
+      document.getElementById('modeSelection').style.display = 'none';
+      document.getElementById('chatInterface').style.display = 'block';
+    }
+
+    // NEW FUNCTION: Finish chat interview and get evaluation
+    async function finishChatInterview() {
+      if (!confirm('Finish the interview and get your evaluation?')) {
+        return;
+      }
+      
+      // Add a message to chat
+      addMessageToChat('user', 'Finish the interview and evaluate my performance');
+      
+      // Hide chat interface and show loading
+      document.getElementById('chatInterface').style.display = 'none';
+      const resultsDiv = document.getElementById('evaluationResults');
+      resultsDiv.style.display = 'block';
+      resultsDiv.innerHTML = '<div class="loading">Evaluating your interview performance...</div>';
+      
+      try {
+        const response = await fetch('/api/conversation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: sessionId,
+            message: 'finish the interview and evaluate',
+            action: 'evaluate', // Force evaluate action
+            difficulty: 'medium' // Default difficulty for chat mode
+          })
+        });
+        
+        const data = await response.json();
+        const evaluation = data.evaluation || data;
+        
+        // Show modal with results
+        showResultModal(evaluation);
+        
+        // Also render full evaluation
+        renderFullEvaluation(evaluation);
+      } catch (err) {
+        console.error(err);
+        resultsDiv.innerHTML = '<p>Error evaluating interview. Please try again.</p>';
+      }
+    }
+
+    // load a single question from backend, but guard to only 5 questions total
+    async function loadNextQuestion(){
+      const qDiv = document.getElementById('questionText');
+      if(currentQuestionNum > 5){
+        qDiv.textContent = 'No more questions.';
+        return;
+      }
+      if(!sessionId){
+        qDiv.textContent = 'Session ID missing. Upload resume/initialize session first.';
+        return;
+      }
+      if(isAsking){
+        return; // prevent double request
+      }
+      isAsking = true;
+      qDiv.innerHTML = '<div class="loading">Loading question...</div>';
+
+      try {
+        const resp = await fetch('/api/conversation', {
+          method:'POST',
+          headers:{ 'Content-Type':'application/json' },
+          body: JSON.stringify({
+            sessionId: sessionId,
+            message: 'Ask me a question',
+            action: 'ask_question',
+            difficulty: currentDifficulty,
+            questionNumber: currentQuestionNum
+          })
+        });
+        const data = await resp.json();
+
+        // backend returns JSON object with 'question' key or raw string - normalize
+        let raw = data.question || data.questionText || data.answer || data;
+        if(typeof raw === 'object') raw = (raw.question || JSON.stringify(raw));
+        if(typeof raw !== 'string') raw = String(raw || '');
+
+        // make concise: extract first non-empty line and limit length
+        let firstLine = raw.split(/\r?\n/).map(s => s.trim()).find(s => s.length>0) || raw;
+        if(firstLine.length > 280) firstLine = firstLine.slice(0,277) + '...';
+
+        // If backend sometimes returns "Question X/5: \n\n <text>", strip that label:
+        firstLine = firstLine.replace(/^Question\s*\d+\/\d+:\s*/i, '').trim();
+
+        qDiv.textContent = firstLine || 'Could not parse question text';
+      } catch (err) {
+        console.error(err);
+        qDiv.textContent = 'Error loading question';
+      } finally {
+        isAsking = false;
+      }
+    }
+
+    async function submitAnswer(){
+      const text = document.getElementById('answerInput').value.trim();
+      if(!text){
+        alert('Please provide an answer');
+        return;
+      }
+
+      // store answer
+      answers.push({ question: currentQuestionNum, answer: text });
+
+      // clear textarea
+      document.getElementById('answerInput').value = '';
+
+      // If not last question, proceed to next
+      if(currentQuestionNum < 5){
+        currentQuestionNum++;
+        document.getElementById('currentQuestion').textContent = currentQuestionNum;
+        await loadNextQuestion();
+      } else {
+        // exact 5 questions reached -> evaluate
+        await evaluateAnswers();
+      }
+    }
+
+    // evaluate: asks backend to evaluate answers and show popup modal
+    async function evaluateAnswers(){
+      // visual feedback
+      document.getElementById('questionInterface').style.display = 'none';
+      const resultsDiv = document.getElementById('evaluationResults');
+      resultsDiv.style.display = 'block';
+      resultsDiv.innerHTML = '<div class="loading">Evaluating your answers...</div>';
+
+      try {
+        const resp = await fetch('/api/conversation', {
+          method:'POST',
+          headers:{ 'Content-Type':'application/json' },
+          body: JSON.stringify({
+            sessionId: sessionId,
+            message: 'Evaluate my answers',
+            action: 'evaluate',
+            answers: answers.map(a => ({ question: a.question, answer: a.answer })),
+            difficulty: currentDifficulty
+          })
+        });
+
+        const data = await resp.json();
+        const evaluation = data.evaluation || data;
+        // show modal summary popup
+        showResultModal(evaluation);
+        // also render full evaluation in page for reference
+        renderFullEvaluation(evaluation);
+      } catch (err) {
+        console.error(err);
+        resultsDiv.innerHTML = '<p>Error evaluating answers. Try again later.</p>';
+      }
+    }
+
+    function renderFullEvaluation(evaluation){
+      const resultsDiv = document.getElementById('evaluationResults');
+      if(!evaluation) {
+        resultsDiv.innerHTML = '<p>No evaluation returned.</p>';
+        return;
+      }
+      // safety: ensure arrays exist
+      const answersArr = evaluation.answers || [];
+      const strengths = evaluation.strengths || [];
+      const areas = evaluation.areasForImprovement || evaluation.areas || [];
+      const rec = evaluation.recommendation || '';
+
+      // build HTML
+      let html = '<div class="card"><h2>Full Evaluation</h2>';
+      html += `<div class="score-large">${evaluation.overallScore ?? 'N/A'}/100</div>`;
+      html += '<h3>Your Answers</h3>';
+      answersArr.forEach((it, i) => {
+        html += `<div class="question-card"><strong>Q${i+1}:</strong> ${it.question || ''}<br><strong>Your answer:</strong> ${it.userAnswer || it.userAnswer || ''}<br><strong>Score:</strong> ${it.score || 'N/A'}<br><strong>Feedback:</strong> ${it.feedback || ''}</div>`;
+      });
+      html += `<h3>Strengths</h3><ul>${strengths.map(s=>`<li>${s}</li>`).join('')}</ul>`;
+      html += `<h3>Areas for Improvement</h3><ul>${areas.map(a=>`<li>${a}</li>`).join('')}</ul>`;
+      html += `<h3>Recommendation</h3><p>${rec}</p>`;
+      html += `<div style="margin-top:.75rem;"><button class="btn btn-primary" onclick="location.href='/'">Back to Home</button> <button class="btn btn-secondary" onclick="resetAll()">Start Over</button></div>`;
+      html += '</div>';
+      resultsDiv.innerHTML = html;
+    }
+
+    // Modal controls
+    function showResultModal(evaluation){
+      if(!evaluation) return;
+      const backdrop = document.getElementById('resultModalBackdrop');
+      const score = (evaluation.overallScore !== undefined) ? evaluation.overallScore : (evaluation.atsScore ?? 'N/A');
+      document.getElementById('modalScore').textContent = `${score} / 100`;
+      document.getElementById('modalSummary').textContent = `Final evaluation based on your resume & answers.`;
+
+      // brief details: top 3 strengths & top 3 suggestions
+      const strengths = (evaluation.strengths || []).slice(0,3);
+      const areas = (evaluation.areasForImprovement || evaluation.areas || []).slice(0,3);
+
+      let detailsHtml = '';
+      if(strengths.length){
+        detailsHtml += `<strong>Strengths</strong><ul>${strengths.map(s=>`<li>${s}</li>`).join('')}</ul>`;
+      }
+      if(areas.length){
+        detailsHtml += `<strong>Areas to improve</strong><ul>${areas.map(a=>`<li>${a}</li>`).join('')}</ul>`;
+      }
+      if(!detailsHtml) detailsHtml = '<p class="muted">No additional details returned.</p>';
+      document.getElementById('modalDetails').innerHTML = detailsHtml;
+
+      backdrop.style.display = 'flex';
+    }
+
+    function closeModal(){
+      document.getElementById('resultModalBackdrop').style.display = 'none';
+    }
+
+    function viewFullEvaluation(){
+      closeModal();
+      // scroll to evaluation results (already filled)
+      document.getElementById('evaluationResults').scrollIntoView({ behavior:'smooth' });
+    }
+
+    // Chat functions
+    async function sendChatMessage(){
+      const input = document.getElementById('chatInput');
+      const message = input.value.trim();
+      if(!message) return;
+      addMessageToChat('user', message);
+      input.value = '';
+
+      try {
+        const response = await fetch('/api/conversation', {
+          method:'POST',
+          headers:{ 'Content-Type':'application/json' },
+          body: JSON.stringify({ sessionId: sessionId, message: message, action: 'chat' })
+        });
+        const data = await response.json();
+        // normalize response (backend returns { answer: "..."} )
+        const answer = data.answer || data;
+        addMessageToChat('assistant', (typeof answer === 'string') ? answer : JSON.stringify(answer));
+      } catch (err) {
+        addMessageToChat('assistant', 'Error: Unable to get response');
+      }
+    }
+
+    function addMessageToChat(role, text){
+      const chatBox = document.getElementById('chatBox');
+      const div = document.createElement('div');
+      div.className = 'message ' + (role === 'user' ? 'user' : 'assistant');
+      div.textContent = text;
+      chatBox.appendChild(div);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    // allow Enter to send chat
+    document.addEventListener('DOMContentLoaded', () => {
+      const chatInput = document.getElementById('chatInput');
+      if(chatInput){
+        chatInput.addEventListener('keypress', (e)=>{
+          if(e.key === 'Enter' && !e.shiftKey){
+            e.preventDefault();
+            sendChatMessage();
+          }
+        });
+      }
+    });
+  </script>
+</body>
+</html>

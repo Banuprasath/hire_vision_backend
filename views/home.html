@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HireVision - AI Interview Platform</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .container {
+            background: white;
+            padding: 3rem;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            max-width: 600px;
+            width: 90%;
+            text-align: center;
+        }
+
+        h1 {
+            color: #667eea;
+            margin-bottom: 1rem;
+            font-size: 2.5rem;
+        }
+
+        p {
+            color: #666;
+            margin-bottom: 2rem;
+            font-size: 1.1rem;
+        }
+
+        .actions {
+            display: grid;
+            gap: 1rem;
+            margin-top: 2rem;
+        }
+
+        .action-card {
+            background: #f0f4ff;
+            padding: 2rem;
+            border-radius: 15px;
+            cursor: pointer;
+            transition: all 0.3s;
+            border: 2px solid transparent;
+        }
+
+        .action-card:hover {
+            transform: translateY(-5px);
+            border-color: #667eea;
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.2);
+        }
+
+        .action-card h3 {
+            color: #667eea;
+            margin-bottom: 0.5rem;
+        }
+
+        .action-card p {
+            margin: 0;
+            font-size: 0.95rem;
+        }
+
+        .file-input {
+            display: none;
+        }
+
+        .features {
+            margin-top: 3rem;
+            text-align: left;
+        }
+
+        .feature {
+            margin: 1rem 0;
+            padding: 1rem;
+            background: #f8f9ff;
+            border-radius: 10px;
+        }
+
+        .feature h4 {
+            color: #667eea;
+            margin-bottom: 0.5rem;
+        }
+
+        .feature p {
+            margin: 0;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 HireVision</h1>
+        <p>AI-Powered Interview Practice & ATS Analysis</p>
+        
+        <div class="actions">
+            <div class="action-card" onclick="document.getElementById('interviewResume').click()">
+                <h3>🤖 Start Interview Practice</h3>
+                <p>Upload your resume and practice with AI-generated questions</p>
+            </div>
+            <input type="file" id="interviewResume" class="file-input" accept=".pdf">
+
+            <div class="action-card" onclick="window.location.href='/ats'">
+                <h3>📊 ATS Analysis</h3>
+                <p>Analyze your resume for ATS compatibility</p>
+            </div>
+        </div>
+
+        <div class="features">
+            <div class="feature">
+                <h4>💬 Interactive Chat</h4>
+                <p>Have natural conversations about your experience</p>
+            </div>
+            <div class="feature">
+                <h4>❓ Question Mode</h4>
+                <p>Answer 5 questions based on your resume</p>
+            </div>
+            <div class="feature">
+                <h4>📈 Detailed Evaluation</h4>
+                <p>Get comprehensive feedback on your performance</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('interviewResume').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('resume', file);
+
+            try {
+                const response = await fetch('/api/load-document', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+                
+                if (response.ok) {
+                    window.location.href = `/interview/${data.sessionId}`;
+                } else {
+                    alert(data.error || 'Upload failed');
+                }
+            } catch (error) {
+                alert('Error uploading resume');
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,246 @@
+<%- include('layout', { body: `
+<div class="container py-4">
+  <div class="row">
+    <div class="col-md-8">
+      <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <h5><i class="fas fa-comments"></i> AI Interview</h5>
+          <span class="badge bg-primary">Session: <%= session.fileName %></span>
+        </div>
+        <div class="card-body">
+          <div id="chatArea" style="height: 400px; overflow-y: auto; border: 1px solid #dee2e6; padding: 15px; margin-bottom: 15px;">
+            <div class="text-center text-muted">
+              <i class="fas fa-robot fa-2x mb-2"></i>
+              <p>Welcome! I'm your AI interviewer. Let's start with some questions based on your resume.</p>
+            </div>
+          </div>
+          
+          <div class="input-group">
+            <input type="text" id="messageInput" class="form-control" placeholder="Type your message..." disabled>
+            <button class="btn btn-primary" id="sendBtn" onclick="sendMessage()" disabled>
+              <i class="fas fa-paper-plane"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="col-md-4">
+      <div class="card mb-3">
+        <div class="card-header">
+          <h6><i class="fas fa-cog"></i> Interview Settings</h6>
+        </div>
+        <div class="card-body">
+          <div class="mb-3">
+            <label class="form-label">Difficulty Level</label>
+            <select id="difficulty" class="form-select">
+              <option value="easy">Easy</option>
+              <option value="medium" selected>Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </div>
+          <button class="btn btn-success w-100 mb-2" onclick="startInterview()">
+            <i class="fas fa-play"></i> Start Interview (5 Questions)
+          </button>
+          <button class="btn btn-warning w-100" onclick="chatMode()">
+            <i class="fas fa-comments"></i> Free Chat Mode
+          </button>
+        </div>
+      </div>
+      
+      <div class="card" id="progressCard" style="display: none;">
+        <div class="card-header">
+          <h6><i class="fas fa-chart-line"></i> Progress</h6>
+        </div>
+        <div class="card-body">
+          <div class="progress mb-2">
+            <div id="progressBar" class="progress-bar" style="width: 0%"></div>
+          </div>
+          <small id="progressText">Question 0 of 5</small>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const sessionId = '<%= sessionId %>';
+let currentMode = 'chat';
+let questionCount = 0;
+let answers = [];
+
+function addMessage(message, isUser = false) {
+  const chatArea = document.getElementById('chatArea');
+  const messageDiv = document.createElement('div');
+  messageDiv.className = 'mb-3 ' + (isUser ? 'text-end' : '');
+  
+  messageDiv.innerHTML = \`
+    <div class="d-inline-block p-3 rounded \${isUser ? 'bg-primary text-white' : 'bg-light'}">
+      \${isUser ? '<i class="fas fa-user me-2"></i>' : '<i class="fas fa-robot me-2"></i>'}
+      \${message}
+    </div>
+  \`;
+  
+  chatArea.appendChild(messageDiv);
+  chatArea.scrollTop = chatArea.scrollHeight;
+}
+
+function enableInput() {
+  document.getElementById('messageInput').disabled = false;
+  document.getElementById('sendBtn').disabled = false;
+  document.getElementById('messageInput').focus();
+}
+
+function disableInput() {
+  document.getElementById('messageInput').disabled = true;
+  document.getElementById('sendBtn').disabled = true;
+}
+
+async function sendMessage() {
+  const input = document.getElementById('messageInput');
+  const message = input.value.trim();
+  
+  if (!message) return;
+  
+  addMessage(message, true);
+  input.value = '';
+  disableInput();
+  
+  if (currentMode === 'interview') {
+    answers.push({ question: questionCount, answer: message });
+  }
+  
+  try {
+    const response = await fetch('/conversation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: sessionId,
+        message: message,
+        action: currentMode === 'interview' ? 'ask_question' : 'chat',
+        difficulty: document.getElementById('difficulty').value,
+        questionNumber: questionCount + 1
+      })
+    });
+    
+    const result = await response.json();
+    
+    if (currentMode === 'interview') {
+      questionCount++;
+      updateProgress();
+      
+      if (questionCount < 5) {
+        addMessage(result.question || result.answer);
+      } else {
+        addMessage("Interview completed! Evaluating your responses...");
+        await evaluateInterview();
+        return;
+      }
+    } else {
+      addMessage(result.answer);
+    }
+    
+    enableInput();
+  } catch (error) {
+    addMessage('Sorry, there was an error. Please try again.');
+    enableInput();
+  }
+}
+
+async function startInterview() {
+  currentMode = 'interview';
+  questionCount = 0;
+  answers = [];
+  
+  document.getElementById('progressCard').style.display = 'block';
+  updateProgress();
+  
+  addMessage("Starting your interview! I'll ask you 5 questions based on your resume. Take your time to answer each one.");
+  
+  disableInput();
+  
+  try {
+    const response = await fetch('/conversation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: sessionId,
+        message: 'Start interview',
+        action: 'ask_question',
+        difficulty: document.getElementById('difficulty').value,
+        questionNumber: 1
+      })
+    });
+    
+    const result = await response.json();
+    questionCount = 1;
+    updateProgress();
+    addMessage(result.question);
+    enableInput();
+  } catch (error) {
+    addMessage('Failed to start interview. Please try again.');
+    enableInput();
+  }
+}
+
+function chatMode() {
+  currentMode = 'chat';
+  document.getElementById('progressCard').style.display = 'none';
+  addMessage("Switched to free chat mode. Ask me anything about interviews or your resume!");
+  enableInput();
+}
+
+function updateProgress() {
+  const progress = (questionCount / 5) * 100;
+  document.getElementById('progressBar').style.width = progress + '%';
+  document.getElementById('progressText').textContent = \`Question \${questionCount} of 5\`;
+}
+
+async function evaluateInterview() {
+  try {
+    const response = await fetch('/conversation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: sessionId,
+        message: 'Evaluate interview',
+        action: 'evaluate',
+        difficulty: document.getElementById('difficulty').value,
+        answers: answers
+      })
+    });
+    
+    const result = await response.json();
+    
+    if (result.evaluation) {
+      const eval = result.evaluation;
+      let evaluationHtml = \`
+        <div class="alert alert-info">
+          <h6><i class="fas fa-chart-bar"></i> Interview Evaluation</h6>
+          <p><strong>Overall Score: \${eval.overallScore}/100</strong></p>
+          <p><strong>Recommendation:</strong> \${eval.recommendation}</p>
+        </div>
+      \`;
+      addMessage(evaluationHtml);
+    }
+    
+    currentMode = 'chat';
+    document.getElementById('progressCard').style.display = 'none';
+    enableInput();
+  } catch (error) {
+    addMessage('Failed to evaluate interview. Please try again.');
+    enableInput();
+  }
+}
+
+// Enable enter key for sending messages
+document.getElementById('messageInput').addEventListener('keypress', function(e) {
+  if (e.key === 'Enter') {
+    sendMessage();
+  }
+});
+
+// Initialize chat mode
+chatMode();
+</script>
+` }) %>

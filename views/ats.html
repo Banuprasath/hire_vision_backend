@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ATS Analysis - HireVision</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f5f7fa;
+        }
+
+        .navbar {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 1.5rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 2rem auto;
+            padding: 0 2rem;
+        }
+
+        .card {
+            background: white;
+            padding: 2rem;
+            border-radius: 15px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+            margin-bottom: 1.5rem;
+        }
+
+        .btn {
+            padding: 0.75rem 1.5rem;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+        }
+
+        .btn-primary:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .btn-secondary {
+            background: #e0e0e0;
+            color: #333;
+        }
+
+        textarea {
+            width: 100%;
+            padding: 1rem;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 1rem;
+            font-family: inherit;
+            resize: vertical;
+            min-height: 150px;
+        }
+
+        textarea:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .file-upload {
+            border: 2px dashed #667eea;
+            padding: 2rem;
+            border-radius: 10px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .file-upload:hover {
+            background: #f0f4ff;
+        }
+
+        .file-upload.active {
+            border-color: #4caf50;
+            background: #e8f5e9;
+        }
+
+        .score-circle {
+            width: 150px;
+            height: 150px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 3rem;
+            font-weight: bold;
+            margin: 2rem auto;
+        }
+
+        .keyword-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin: 1rem 0;
+        }
+
+        .keyword {
+            padding: 0.5rem 1rem;
+            background: #f0f4ff;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            color: #667eea;
+        }
+
+        .keyword.missing {
+            background: #ffe0e0;
+            color: #c33;
+        }
+
+        .recommendation {
+            background: #f9fafb;
+            padding: 1.5rem;
+            border-radius: 10px;
+            margin: 1rem 0;
+            border-left: 4px solid #667eea;
+        }
+
+        .impact {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            margin-left: 0.5rem;
+        }
+
+        .impact.high {
+            background: #ffebee;
+            color: #c62828;
+        }
+
+        .impact.medium {
+            background: #fff3e0;
+            color: #e65100;
+        }
+
+        .impact.low {
+            background: #e8f5e9;
+            color: #2e7d32;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 3rem;
+            color: #667eea;
+        }
+
+        .loading::after {
+            content: '...';
+            animation: dots 1.5s steps(4, end) infinite;
+        }
+
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60%, 100% { content: '...'; }
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <h1>📊 ATS Analysis</h1>
+        <a href="/dashboard" class="btn btn-secondary">Back to Dashboard</a>
+    </nav>
+
+    <div class="container">
+        <!-- Upload Form -->
+        <div class="card" id="uploadSection">
+            <h2>Upload Resume for ATS Analysis</h2>
+            <p style="color: #666; margin-bottom: 1.5rem;">
+                Upload your resume and optionally provide a job description for a detailed ATS compatibility analysis.
+            </p>
+
+            <div class="file-upload" id="fileUpload" onclick="document.getElementById('resumeFile').click()">
+                <input type="file" id="resumeFile" accept=".pdf" style="display: none;">
+                <p id="fileUploadText">📄 Click to upload PDF resume</p>
+            </div>
+
+            <div style="margin-top: 1.5rem;">
+                <label for="jobDescription" style="display: block; font-weight: 600; margin-bottom: 0.5rem;">
+                    Job Description (Optional)
+                </label>
+                <textarea id="jobDescription" placeholder="Paste the job description here for better analysis..."></textarea>
+            </div>
+
+            <button class="btn btn-primary" onclick="analyzeResume()" id="analyzeBtn" disabled style="margin-top: 1rem;">
+                Analyze Resume
+            </button>
+        </div>
+
+        <!-- Loading State -->
+        <div class="card" id="loadingSection" style="display: none;">
+            <div class="loading">Analyzing your resume</div>
+        </div>
+
+        <!-- Results -->
+        <div id="resultsSection" style="display: none;">
+            <div class="card">
+                <h2>ATS Analysis Results</h2>
+                <div class="score-circle" id="scoreDisplay">--</div>
+                <h3 style="text-align: center; color: #666;">Overall ATS Compatibility Score</h3>
+            </div>
+
+            <div class="card">
+                <h3>✅ Matching Keywords</h3>
+                <div class="keyword-list" id="matchingKeywords"></div>
+            </div>
+
+            <div class="card">
+                <h3>❌ Missing Keywords</h3>
+                <div class="keyword-list" id="missingKeywords"></div>
+            </div>
+
+            <div class="card">
+                <h3>💡 Recommendations</h3>
+                <div id="recommendations"></div>
+            </div>
+
+            <div class="card" style="text-align: center;">
+                <button class="btn btn-primary" onclick="resetAnalysis()">Analyze Another Resume</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let selectedFile = null;
+
+        // Handle file selection
+        document.getElementById('resumeFile').addEventListener('change', (e) => {
+            selectedFile = e.target.files[0];
+            if (selectedFile) {
+                document.getElementById('fileUpload').classList.add('active');
+                document.getElementById('fileUploadText').textContent = `✓ ${selectedFile.name}`;
+                document.getElementById('analyzeBtn').disabled = false;
+            }
+        });
+
+        // Analyze resume
+        async function analyzeResume() {
+            if (!selectedFile) {
+                alert('Please select a PDF file');
+                return;
+            }
+
+            const jobDescription = document.getElementById('jobDescription').value;
+            const formData = new FormData();
+            formData.append('resume', selectedFile);
+            formData.append('jobDescription', jobDescription);
+
+            // Show loading
+            document.getElementById('uploadSection').style.display = 'none';
+            document.getElementById('loadingSection').style.display = 'block';
+            document.getElementById('resultsSection').style.display = 'none';
+
+            try {
+                const response = await fetch('/api/analyze-ats', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    displayResults(data);
+                } else {
+                    alert(data.error || 'Analysis failed');
+                    resetAnalysis();
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                alert('Error analyzing resume');
+                resetAnalysis();
+            }
+        }
+
+        // Display results
+        function displayResults(data) {
+            document.getElementById('loadingSection').style.display = 'none';
+            document.getElementById('resultsSection').style.display = 'block';
+
+            // Score
+            document.getElementById('scoreDisplay').textContent = data.overallScore || '--';
+
+            // Matching keywords
+            const matchingDiv = document.getElementById('matchingKeywords');
+            matchingDiv.innerHTML = data.matchingKeywords
+                .map(kw => `<span class="keyword">${kw}</span>`)
+                .join('');
+
+            // Missing keywords
+            const missingDiv = document.getElementById('missingKeywords');
+            missingDiv.innerHTML = data.missingKeywords
+                .map(kw => `<span class="keyword missing">${kw}</span>`)
+                .join('');
+
+            // Recommendations
+            const recommendationsDiv = document.getElementById('recommendations');
+            recommendationsDiv.innerHTML = data.recommendations
+                .map(rec => `
+                    <div class="recommendation">
+                        <strong>${rec.category}</strong>
+                        <span class="impact ${rec.impact.toLowerCase()}">${rec.impact} Impact</span>
+                        <p style="margin-top: 0.5rem;">${rec.suggestion}</p>
+                    </div>
+                `).join('');
+        }
+
+        // Reset for new analysis
+        function resetAnalysis() {
+            document.getElementById('uploadSection').style.display = 'block';
+            document.getElementById('loadingSection').style.display = 'none';
+            document.getElementById('resultsSection').style.display = 'none';
+            document.getElementById('fileUpload').classList.remove('active');
+            document.getElementById('fileUploadText').textContent = '📄 Click to upload PDF resume';
+            document.getElementById('jobDescription').value = '';
+            document.getElementById('analyzeBtn').disabled = true;
+            selectedFile = null;
+        }
+    </script>
+</body>
+</html>

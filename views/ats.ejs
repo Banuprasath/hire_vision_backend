@@ -1,0 +1,151 @@
+<%- include('layout', { body: `
+<div class="container py-4">
+  <div class="row">
+    <div class="col-12">
+      <h2><i class="fas fa-search"></i> ATS Analysis</h2>
+      <p class="text-muted">Upload your resume and job description to get ATS compatibility analysis</p>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="col-md-8">
+      <div class="card">
+        <div class="card-body">
+          <form id="atsForm" enctype="multipart/form-data">
+            <div class="mb-3">
+              <label class="form-label">Upload Resume (PDF)</label>
+              <input type="file" class="form-control" name="resume" accept=".pdf" required>
+            </div>
+            <div class="mb-3">
+              <label class="form-label">Job Description (Optional)</label>
+              <textarea class="form-control" name="jobDescription" rows="6" 
+                placeholder="Paste the job description here for better analysis..."></textarea>
+            </div>
+            <button type="submit" class="btn btn-success">
+              <i class="fas fa-search"></i> Analyze ATS Compatibility
+            </button>
+          </form>
+          
+          <div id="analysisResult" class="mt-4"></div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="col-md-4">
+      <div class="card">
+        <div class="card-header">
+          <h6><i class="fas fa-info-circle"></i> About ATS Analysis</h6>
+        </div>
+        <div class="card-body">
+          <p><strong>What is ATS?</strong></p>
+          <p>Applicant Tracking Systems (ATS) are software used by employers to filter resumes before human review.</p>
+          
+          <p><strong>What we analyze:</strong></p>
+          <ul class="list-unstyled">
+            <li><i class="fas fa-check text-success"></i> Keyword matching</li>
+            <li><i class="fas fa-check text-success"></i> Format compatibility</li>
+            <li><i class="fas fa-check text-success"></i> Missing skills</li>
+            <li><i class="fas fa-check text-success"></i> Improvement suggestions</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.getElementById('atsForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const formData = new FormData(e.target);
+  
+  document.getElementById('analysisResult').innerHTML = \`
+    <div class="alert alert-info">
+      <i class="fas fa-spinner fa-spin"></i> Analyzing your resume... This may take a moment.
+    </div>
+  \`;
+  
+  try {
+    const response = await fetch('/analyze-ats', {
+      method: 'POST',
+      body: formData
+    });
+    
+    const result = await response.json();
+    
+    if (result.success) {
+      displayAnalysisResult(result);
+    } else {
+      document.getElementById('analysisResult').innerHTML = \`
+        <div class="alert alert-danger">
+          <i class="fas fa-exclamation-triangle"></i> \${result.error}
+        </div>
+      \`;
+    }
+  } catch (error) {
+    document.getElementById('analysisResult').innerHTML = \`
+      <div class="alert alert-danger">
+        <i class="fas fa-exclamation-triangle"></i> Analysis failed. Please try again.
+      </div>
+    \`;
+  }
+});
+
+function displayAnalysisResult(result) {
+  const scoreColor = result.overallScore >= 70 ? 'success' : result.overallScore >= 50 ? 'warning' : 'danger';
+  
+  let html = \`
+    <div class="card">
+      <div class="card-header bg-\${scoreColor} text-white">
+        <h5><i class="fas fa-chart-bar"></i> ATS Analysis Results</h5>
+      </div>
+      <div class="card-body">
+        <div class="row mb-4">
+          <div class="col-md-6">
+            <div class="text-center">
+              <div class="display-4 text-\${scoreColor}">\${result.overallScore}%</div>
+              <p class="text-muted">ATS Compatibility Score</p>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <h6>Matching Keywords</h6>
+            <div class="mb-3">
+              \${result.matchingKeywords.map(keyword => 
+                \`<span class="badge bg-success me-1 mb-1">\${keyword}</span>\`
+              ).join('')}
+            </div>
+            
+            <h6>Missing Keywords</h6>
+            <div>
+              \${result.missingKeywords.map(keyword => 
+                \`<span class="badge bg-danger me-1 mb-1">\${keyword}</span>\`
+              ).join('')}
+            </div>
+          </div>
+        </div>
+        
+        <h6>Recommendations</h6>
+        <div class="row">
+          \${result.recommendations.map(rec => \`
+            <div class="col-md-6 mb-3">
+              <div class="card h-100">
+                <div class="card-body">
+                  <h6 class="card-title">
+                    <span class="badge bg-\${rec.impact === 'High' ? 'danger' : rec.impact === 'Medium' ? 'warning' : 'info'} me-2">
+                      \${rec.impact}
+                    </span>
+                    \${rec.category}
+                  </h6>
+                  <p class="card-text">\${rec.suggestion}</p>
+                </div>
+              </div>
+            </div>
+          \`).join('')}
+        </div>
+      </div>
+    </div>
+  \`;
+  
+  document.getElementById('analysisResult').innerHTML = html;
+}
+</script>
+` }) %>

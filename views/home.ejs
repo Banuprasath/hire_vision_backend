@@ -1,0 +1,39 @@
+<%- include('layout', { body: `
+<div class="hero py-5">
+  <div class="container text-center">
+    <h1 class="display-4 mb-4"><i class="fas fa-brain"></i> HireVision</h1>
+    <p class="lead mb-4">AI-Powered Interview Preparation Platform</p>
+    <p class="mb-4">Upload your resume, get ATS analysis, and practice with AI interviewer</p>
+    <div class="d-flex gap-3 justify-content-center">
+      <a href="/register" class="btn btn-light btn-lg">Get Started</a>
+      <a href="/login" class="btn btn-outline-light btn-lg">Login</a>
+    </div>
+  </div>
+</div>
+
+<div class="container py-5">
+  <div class="row">
+    <div class="col-md-4 mb-4">
+      <div class="card h-100 text-center p-4">
+        <i class="fas fa-file-pdf fa-3x text-primary mb-3"></i>
+        <h5>Resume Analysis</h5>
+        <p>Upload your PDF resume and get detailed ATS compatibility analysis</p>
+      </div>
+    </div>
+    <div class="col-md-4 mb-4">
+      <div class="card h-100 text-center p-4">
+        <i class="fas fa-robot fa-3x text-success mb-3"></i>
+        <h5>AI Interview</h5>
+        <p>Practice with AI interviewer based on your resume and experience</p>
+      </div>
+    </div>
+    <div class="col-md-4 mb-4">
+      <div class="card h-100 text-center p-4">
+        <i class="fas fa-chart-line fa-3x text-warning mb-3"></i>
+        <h5>Performance Tracking</h5>
+        <p>Get detailed feedback and track your interview performance</p>
+      </div>
+    </div>
+  </div>
+</div>
+` }) %>
